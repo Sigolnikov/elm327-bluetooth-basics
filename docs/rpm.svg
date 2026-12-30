@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="210" viewBox="0 0 1000 210" role="img" aria-labelledby="title">
+  <title id="title">Example RPM exchange. Request 010C, receive 41 0C 0B B8, decode 750 RPM.</title>
+  <defs>
+    <pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse">
+      <circle cx="10" cy="10" r="1" fill="#334955"/>
+    </pattern>
+  </defs>
+  <rect width="1000" height="210" rx="18" fill="#0d1e29"/>
+  <rect width="1000" height="210" rx="18" fill="url(#grid)"/>
+  <g fill="#b9ced8" font-family="Arial,sans-serif" font-size="21" font-weight="bold" letter-spacing="2">
+    <text x="44" y="62">REQUEST</text>
+    <text x="309" y="62">SAMPLE REPLY</text>
+    <text x="739" y="62">DECODED</text>
+  </g>
+  <g font-family="Consolas,monospace" font-size="48" font-weight="bold" fill="#f3f8fa">
+    <text x="44" y="133">010C</text>
+    <text x="309" y="133">41 0C</text>
+    <text x="482" y="133" fill="#ffbf68">0B B8</text>
+    <text x="739" y="133" fill="#65efcb">750</text>
+    <text x="840" y="133" fill="#65efcb" font-size="34">RPM</text>
+  </g>
+  <path d="M197 114h72m-13-13 13 13-13 13m390-13h55m-13-13 13 13-13 13" fill="none" stroke="#65efcb" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M44 162h118m147 0h143" stroke="#657f8d" stroke-width="5"/>
+  <path d="M482 162h144" stroke="#ffbf68" stroke-width="5"/>
+  <path d="M739 162h210" stroke="#65efcb" stroke-width="6" stroke-dasharray="10 5"/>
+</svg>

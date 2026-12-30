@@ -1,0 +1,199 @@
+# ELM327 Bluetooth Basics
+
+How do four bytes turn into an engine speed? Follow one sample reply through the Arduino starter.
+
+![Example exchange. Request 010C, receive 41 0C 0B B8 and decode 750 RPM.](docs/rpm.svg)
+
+## Choose your level
+
+1. **[Explain it like I’m five](#step-by-step)** — Plug it in, find the right settings and get your first reading.
+2. **[I know what I’m doing](#quick-build)** — Give me the build checklist and the expected output.
+3. **[I know more than you](#protocol-and-tests)** — Trace the bytes, test the decoder and see what makes polling stop.
+
+All three paths use the same [Arduino sketch](Elm327Ble/Elm327Ble.ino). Switch levels any time without starting over.
+
+**Available now** — The Arduino starter requests engine speed (RPM) and coolant temperature over Bluetooth Low Energy (BLE) and prints the results in Serial Monitor. Hardware validation is pending.
+
+**Want the swipeable OLED gauge?** Follow the [RoundGauge 02 build guide](PROTOTYPE.md#build-from-source-instead) and [bench checks](PROTOTYPE-TESTS.md) for the [Waveshare ESP32-S3-Touch-AMOLED-1.75](https://www.waveshare.com/esp32-s3-touch-amoled-1.75.htm). This separate sketch displays RPM, speed, coolant and intake air temperature where supported. The serial starter has no display or touch code.
+
+**Hardware status** — Prototype 02 was flashed and responded at boot. The owner reported a responsive touchscreen demo with simulated readings on **01**. Display and touch checks for 02 and live vehicle testing remain pending.
+
+> **Before you buy, check for BLE.** [The ESP32-S3 cannot use Bluetooth Classic](https://docs.espressif.com/projects/esp-idf/en/latest/esp32s3/api-guides/ble/overview.html). Classic-only adapters are incompatible. iPhone support is a clue, but confirm the exact model accepts ASCII ELM327 commands over BLE with write and notify support.
+>
+> **Veepeak BLE ELM327** is one example. Its exact model, advertised name and BLE settings are unverified. Buy from any supplier that can confirm the requirements above.
+
+## Step by step
+
+**1 · Explain it like I’m five** · [Quick build](#quick-build) · [Protocol and tests](#protocol-and-tests)
+
+Think of the adapter as a translator. It plugs into the car's diagnostic socket. The board asks it for a number over Bluetooth, then sends the answer to your computer over USB. Serial Monitor is the window where you'll see it.
+
+1. **Get the files.** On GitHub, choose **Code → Download ZIP** and extract it. Keep the files in the `Elm327Ble` folder together.
+2. **Find the adapter.** Follow [Check compatibility](#check-compatibility). A BLE inspector is a phone app that lists nearby Bluetooth devices and tells you how to talk to them. Write down the adapter name and three IDs. Think of **Write** as sending the question and **Notify** as getting the answer.
+3. **Connect the board to your computer** with a USB data cable. Follow [First run](#first-run) to put your settings into the sketch and upload it. Uploading installs the sketch on the board.
+4. **Watch for your first number.** Compare your screen with the [sample output](#what-to-look-for-in-serial-monitor). If you get stuck, find the last message you saw in [Troubleshooting](#troubleshooting).
+
+Still waiting for parts? [Try the RPM puzzle](#decode-a-reply) with just the diagram above.
+
+Curious about boost? [See why the gauge needs two pressure readings](#boost-and-vacuum).
+
+## Quick build
+
+[Step by step](#step-by-step) · **2 · I know what I’m doing** · [Protocol and tests](#protocol-and-tests)
+
+- [ ] Confirm [adapter properties and vehicle support](#check-compatibility). Capture the advertised name and service, write and notify UUIDs. Release the inspector connection.
+- [ ] Install the [dependencies and select the board](#first-run). Copy `AdapterDefaults.h` to `Adapter.local.h` beside the sketch and fill in the four values.
+- [ ] [Compile locally](#local-checks) or click **Verify** in Arduino IDE. Select the port and upload `Elm327Ble`.
+- [ ] Open Serial Monitor at **115200 baud**, reset and [check the three milestones](#what-to-look-for-in-serial-monitor). If polling stalls, [match the symptom](#troubleshooting).
+
+For RoundGauge 02, [check vehicle support for Boost/Vacuum](#boost-and-vacuum).
+
+## Protocol and tests
+
+[Step by step](#step-by-step) · [Quick build](#quick-build) · **3 · I know more than you**
+
+1. **Start offline.** [Run the static assertions](#local-checks), then [trace a split reply](#from-the-workbench). The decoder waits for the prompt even if all the data bytes have arrived.
+2. **Trace startup.** In [ElmStartup.h](Elm327Ble/ElmStartup.h), compare `acknowledged()` with [the command sequence](#follow-one-exchange). An echoed command must match the pending command and end with a line break. Try predicting which [startup test](tests/startup.cpp) catches an echo from the wrong command.
+3. **Check the transport.** Follow the [build checklist](#quick-build). In [Elm327Ble.ino](Elm327Ble/Elm327Ble.ino), `onBytes()` queues notification bytes and `ask()` consumes them. A dropped byte invalidates the exchange. The [reply buffer](Elm327Ble/ElmReply.h) has a separate size limit from the queue.
+4. **Exercise the failure paths on a simulator.** Return `NO DATA` with a prompt and watch for the next request. Then withhold the prompt on a separate run. Expect a [timeout and stop](#troubleshooting). Reset before testing a disconnect.
+
+For the pressure page, [check the PID requirements and measurement ceiling](#boost-and-vacuum).
+
+### Boost and vacuum
+
+**RoundGauge 02 only.** The optional Boost/Vacuum page is absent from prototype 01 and the serial starter. Live operation remains unverified.
+
+The gauge needs two valid standard Mode 01 readings from your vehicle. Make alone cannot guarantee support.
+
+| Request | Pressure reading |
+| --- | --- |
+| `010B` | Intake manifold absolute pressure (MAP), PID `0B` |
+| `0133` | Outside air pressure (barometric), PID `33` |
+
+Subtract outside air pressure from MAP. A positive result means boost, a negative result means vacuum, and zero means the pressures match. If either reading is missing, stale or invalid, the gauge shows dashes without guessing a pressure.
+
+Basic MAP tops out at **255 kPa absolute**, equivalent to about **22 psi of boost at sea level**. RoundGauge rejects readings at 0 and 255 kPa because the one-byte value may be clipped.
+
+### Stored emissions codes
+
+**RoundGauge 02 only.** The sketch supports reading and clearing stored generic OBD-II emissions codes. It displays codes without explanations. This feature is absent from the serial starter and prototype 01. Vehicle testing is pending.
+
+> **Warning — save the codes and freeze-frame data and address the cause before clearing.** Clearing erases **all clearable emissions codes** together, deletes freeze-frame data and resets emissions readiness monitors. [Permanent codes may remain](https://www.bar.ca.gov/arsc/newsletters/newsletter/fall-2019/permanent-diagnostic-trouble-codes) until the vehicle verifies the repair.
+>
+> Park the vehicle, switch the engine off and leave the ignition on. Clearing requires [deliberate confirmation](PROTOTYPE.md#stored-emissions-codes). Use a scripted simulator for clear tests.
+
+[Choose your level](#choose-your-level)
+
+## Decode a reply
+
+**Try it without hardware.** In the sample above, `41 0C` tells you this is an RPM reply. The last two bytes, `0B B8`, are hexadecimal for 11 and 184. Combine them and divide by four.
+
+~~~text
+(11 × 256 + 184) ÷ 4 = 750 RPM
+~~~
+
+What would `41 0C 00 00` print?
+
+<details>
+<summary>Check your answer</summary>
+
+`RPM: 0.00`. Both data bytes are zero. That's a valid reading. If the adapter sends `NO DATA` instead, the sketch prints `010C unavailable` followed by the reply. The [decoder tests](tests/decoder.cpp) check both cases.
+
+</details>
+
+[Continue with the hardware](#check-compatibility) · [Choose your level](#choose-your-level)
+
+## Check compatibility
+
+- Gather an ESP32-S3 development board, a USB data cable and a BLE OBD-II adapter. Wi-Fi-only, proprietary binary and indication-only adapters won't work with this sketch.
+- Use an OBD-II simulator or a parked vehicle with the engine computer (ECU) awake. It must support Mode 01 (current data) and the parameter IDs (PIDs) you want to read.
+- Plug the adapter into the OBD-II port. In a BLE inspector app, scan for the adapter and record its exact advertised name. This may differ from the label on the case. Connect in the app and expand the service list to find the IDs (UUIDs) below.
+
+| Example layout | Service | Write from board | Notify to board |
+| --- | --- | --- | --- |
+| Sketch defaults | FFF0 | FFF2 | FFF1 |
+| Shared characteristic | FFE0 | FFE1 | FFE1 |
+
+These are candidate layouts. Record the service UUID, the characteristic UUID with **Write** or **Write Without Response** for commands, and the one with **Notify** for replies. A shared characteristic needs both properties. Disconnect the inspector and any other OBD app so the board can connect.
+
+## First run
+
+1. In Arduino IDE, install **esp32 by Espressif Systems** in Boards Manager and **NimBLE-Arduino** in Library Manager. The local compile used esp32 **3.3.11** and NimBLE-Arduino **2.3.9**.
+2. Open [Elm327Ble.ino](Elm327Ble/Elm327Ble.ino). Select **ESP32S3 Dev Module** for a generic board. The compile check used the board defaults. Match flash size and PSRAM to your module. For a native USB serial connection enable **USB CDC On Boot**. For a USB-to-UART bridge use UART serial with CDC disabled.
+3. In the sketch folder, copy [AdapterDefaults.h](Elm327Ble/AdapterDefaults.h) to **Adapter.local.h**. Edit only the copy. Set `ADAPTER_NAME` to the exact, case-sensitive advertised name. Enter the IDs you recorded in `SERVICE_UUID`, `WRITE_UUID` and `NOTIFY_UUID`. If one characteristic handles both directions, enter its ID twice. Keep the quotes. Git ignores this local file. Without a name the sketch stops before scanning.
+4. Power the adapter on a simulator or in a parked vehicle with the ECU awake. Select the board port, upload the sketch, open Serial Monitor at **115200 baud** and reset the board.
+
+### What to look for in Serial Monitor
+
+These example readings are synthetic. Watch Serial Monitor on the computer. The sketch leaves the board's display unused.
+
+~~~text
+Scanning for 6 seconds...
+BLE connected and subscribed.
+Adapter setup OK. Requesting RPM and coolant...
+RPM: 750.00
+Coolant: 90 C
+~~~
+
+Use these three milestones to see how far you got.
+
+1. **Connected** — The board found the adapter and subscribed to replies.
+2. **Setup OK** — The adapter accepted all five startup commands.
+3. **First reading** — A number means the sketch decoded a matching vehicle or simulator reply. It alternates requests with a half-second pause after each reply.
+
+[Troubleshooting](#troubleshooting) · [Follow one exchange](#follow-one-exchange) · [Choose your level](#choose-your-level)
+
+## Follow one exchange
+
+Each command ends in a carriage return (\r). The adapter can split its answer across notifications. The sketch queues bytes until the **>** prompt, then processes the reply before sending another command.
+
+Setup sends ATD (restore adapter defaults), ATE0 (echo off), ATL0 (linefeeds off), ATH0 (headers off) and ATSP0 (automatic protocol selection). Each must return OK, optionally preceded by its own echo.
+
+| Request | Synthetic reply before prompt | Calculation |
+| --- | --- | --- |
+| 010C | 41 0C 0B B8 | (11 × 256 + 184) / 4 = 750 RPM |
+| 0105 | 41 05 82 | 130 − 40 = 90 °C |
+
+41 signals a Mode 01 response. The next byte identifies the PID. The decoder takes the first matching headerless line of the expected length. With headers disabled, ECU identity is unknown. A valid zero RPM is printed as zero. NO DATA or a malformed response produces an unavailable message.
+
+## Troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| Serial Monitor is blank | Check the USB data cable, selected port, USB CDC setting and 115200 baud rate. Reset the board with the monitor open. |
+| Adapter missing or duplicate | Check power, competing connections and exact name. Leave only one matching adapter advertising during the six-second scan. |
+| Connection, write or subscription failure | Confirm the adapter is free and recheck UUIDs and properties. |
+| Adapter setup failed | Check the printed command and reply. Unexpected text or a missing OK blocks polling. |
+| PID unavailable | Check ECU power, protocol support and whether the PID is implemented. Polling continues after a complete reply. |
+| Timeout, disconnect or lost bytes | The sketch stops to avoid mixing replies. Check the link and reset the board. The timeout is 30 seconds per command and the text limit is 255 bytes before the prompt. |
+
+## Local checks
+
+Run from the repository root with GCC or Clang. A successful compile exits silently. The tests use static assertions and need no board.
+
+~~~sh
+g++ -std=c++14 -Wall -Wextra -pedantic-errors -fsyntax-only tests/decoder.cpp tests/startup.cpp
+~~~
+
+[Decoder tests](tests/decoder.cpp) cover split replies, unit conversions, invalid data and buffer limits. [Startup tests](tests/startup.cpp) script the command sequence, delayed prompt and rejection paths. They do not simulate the BLE stack or elapsed time.
+
+With Arduino CLI and the dependencies installed, compile without uploading.
+
+~~~sh
+arduino-cli compile --fqbn esp32:esp32:esp32s3 Elm327Ble
+~~~
+
+Hardware validation is pending. On a simulator, first confirm a blank name stops before scanning. Then configure one adapter, check both startup messages and compare the readings with known simulator values. Try NO DATA, a missing prompt and a disconnect separately. Reset after each stop.
+
+## From the workbench
+
+One detail worth a closer look is how the starter handles a reply split across two Bluetooth notifications.
+
+| What arrives | What the [decoder](Elm327Ble/ElmReply.h) does |
+| --- | --- |
+| `41 0C 0B` | Keeps the partial reply and waits. |
+| ` B8` followed by `>` | Recognizes the end of the reply and makes the full value available. |
+
+Open the [split-reply test](tests/decoder.cpp) and look for `first` and `complete`. Those two lines recreate the split, so you can follow the same example from the diagram into the code.
+
+[Choose your level](#choose-your-level) · [Run tests](#local-checks)
