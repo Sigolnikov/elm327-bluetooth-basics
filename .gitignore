@@ -1,0 +1,12 @@
+/Elm327Ble/Adapter.local.h
+/build/
+/.vscode/
+/.idea/
+*.bin
+*.elf
+*.map
+*.log
+*.pcap*
+*.csv
+*.hex
+!/RoundGauge/partitions.csv
