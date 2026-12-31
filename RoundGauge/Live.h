@@ -6,7 +6,7 @@
 namespace gauge {
 namespace live {
 Target target;
-QueueHandle_t screen, bytes, actions, choices;
+QueueHandle_t screen, bytes, actions, choices, searches;
 std::atomic<bool> stopping{false};
 Mode mode;
 std::atomic<bool> boostEnabled{true};
@@ -14,6 +14,8 @@ uint32_t epoch = 0;
 bool uncertain = false;
 std::atomic<bool> overrun{false};
 NimBLEClient *client;
+std::atomic<int> linkError{0};
+bool compatibility = false;
 Screen state;
 
 void publish(const char *status) {
@@ -45,10 +47,13 @@ bool ask(NimBLERemoteCharacteristic *tx, const char *cmd, Reply &reply, uint32_t
 }
 
 
-void discover() {
-  auto scan = NimBLEDevice::getScan();
-  scan->setActiveScan(true);
-  auto results = scan->getResults(6000);
+bool requestSearch() {
+  uint8_t token=1;
+  return mode==Picker && !stopping && searches && xQueueSend(searches,&token,0)==pdTRUE;
+}
+
+void discover(NimBLEScan *scan) {
+  auto results = scan->getResults(6000,false);
   Devices list;
   for (int i=0; i<results.getCount(); ++i) {
     auto name = results.getDevice(i)->getName();
@@ -63,8 +68,18 @@ void discover() {
     else if (list.count<16) strcpy(list.names[list.count++],name.c_str());
   }
   list.complete=true;
-  xQueueOverwrite(choices,&list);
   scan->clearResults();
+  xQueueOverwrite(choices,&list);
+}
+
+// The picker owns a single scanner. Only this worker waits on the radio.
+void pickerLoop() {
+  auto scan=NimBLEDevice::getScan();
+  scan->setActiveScan(true);
+  uint8_t token;
+  do {
+    discover(scan);
+  } while (!stopping && xQueueReceive(searches,&token,portMAX_DELAY)==pdTRUE && !stopping);
 }
 
 bool readCodes(NimBLERemoteCharacteristic *tx, bool afterClear) {
@@ -78,8 +93,8 @@ bool readCodes(NimBLERemoteCharacteristic *tx, bool afterClear) {
   } else d.codes=Codes{};
   d.scanned=millis();
   if (d.codes.valid) uncertain=false;
-  d.message = !d.codes.valid ? (uncertain ? "UNKNOWN / RESCAN" : "UNAVAILABLE")
-    : afterClear ? (d.codes.count ? "CODES REMAIN" : "RESCAN EMPTY")
+  d.message = !d.codes.valid ? (uncertain ? "UNKNOWN / SCAN CODES" : "UNAVAILABLE")
+    : afterClear ? (d.codes.count ? "CODES REMAIN" : "NO CODES FOUND")
     : d.codes.count ? "STORED" : "NONE REPORTED";
   return true;
 }
@@ -89,7 +104,7 @@ bool perform(NimBLERemoteCharacteristic *tx, Ticket ticket) {
   if (stopping) return true;
   if (!d.accepts(ticket,millis())) {
     if (ticket.session==d.session && ticket.revision==d.revision) {
-      d.message="EXPIRED / RESCAN";
+      d.message="EXPIRED / SCAN CODES";
       d.codes={};
       ++d.revision;
       publish(state.status);
@@ -99,7 +114,7 @@ bool perform(NimBLERemoteCharacteristic *tx, Ticket ticket) {
   ++d.revision; // consume before any I/O
   d.busy=true;
   d.codes=Codes{};
-  d.message=ticket.action==Scan ? "SCANNING" : "CHECKING";
+  d.message=ticket.action==Scan ? "SCANNING CODES" : "CHECKING";
   publish(state.status);
   if (ticket.action==Scan) {
     if (!readCodes(tx,false)) return false;
@@ -108,16 +123,16 @@ bool perform(NimBLERemoteCharacteristic *tx, Ticket ticket) {
     if (!ask(tx,"010D",speed,1800) || !ask(tx,"010C",rpm,1800)) return false;
     if (!authorize(mode,client->isConnected(),ticket,d.session,millis(),speed,rpm) ||
         stopping || uxQueueMessagesWaiting(bytes)) {
-      d.message="BLOCKED / RESCAN";
+      d.message="BLOCKED / SCAN CODES";
     } else {
       uncertain=true;
       d.message="CLEAR SENT";
       publish(state.status);
       // One write only. Never repeat even if the ACK or connection is lost.
       if (!ask(tx,"04",ack,8000)) return false;
-      if (!allLines(ack,"44")) d.message="UNKNOWN / RESCAN";
+      if (!allLines(ack,"44")) d.message="UNKNOWN / SCAN CODES";
       else {
-        d.message="RESCANNING";
+        d.message="SCANNING CODES";
         publish(state.status);
         delay(700);
         if (!readCodes(tx,true)) return false;
@@ -153,7 +168,7 @@ bool readPressure(NimBLERemoteCharacteristic *tx, bool first) {
 const char *session() {
   auto scan = NimBLEDevice::getScan();
   scan->setActiveScan(true);
-  publish("SCAN");
+  publish("SEARCHING FOR ADAPTER");
   auto results = scan->getResults(5000);
   const NimBLEAdvertisedDevice *found = nullptr;
   for (int i = 0; i < results.getCount(); ++i) {
@@ -163,8 +178,19 @@ const char *session() {
     found = device;
   }
   if (!found) return "NOT FOUND";
-  publish("LINK");
-  if (!client->connect(found)) return "NO LINK";
+  publish("CONNECTING");
+  // Keep the original first attempt. After a link failure try a shorter
+  // interval, longer timeout and default ATT MTU on the next fresh scan.
+  if (stopping) return "STOP";
+  if (compatibility) client->setConnectionParams(12, 24, 0, 400);
+  else client->setConnectionParams(24, 40, 0, 256);
+  client->setConnectTimeout(compatibility ? 12000 : 6000);
+  if (!client->connect(found, true, false, !compatibility)) {
+    linkError = client->getLastError();
+    compatibility = !compatibility;
+    return "NO LINK";
+  }
+  linkError = 0;
   auto service = client->getService(NimBLEUUID(target.service));
   if (!service) return "SERVICE";
   auto tx = service->getCharacteristic(NimBLEUUID(target.write));
@@ -216,22 +242,25 @@ const char *session() {
 
 // Only this worker accesses the client. Never block touch on a scan or ECU.
 void worker(void *) {
-  if (!NimBLEDevice::init("") || !(client = NimBLEDevice::createClient())) {
-    publish("BLE FAIL");
+  if (!NimBLEDevice::init("") || (mode==Vehicle && !(client = NimBLEDevice::createClient()))) {
+    if (mode==Picker) {
+      Devices failed;
+      failed.failed=true;
+      xQueueOverwrite(choices,&failed);
+    } else publish("BLE FAIL");
     vTaskDelete(nullptr);
     return;
   }
   if (mode == Picker) {
-    discover();
+    pickerLoop();
     vTaskDelete(nullptr);
     return;
   }
-  client->setConnectTimeout(6000);
   for (;;) {
     const char *reason = session();
     state = Screen{};
     xQueueReset(actions);
-    if (uncertain) state.diag.message = "UNKNOWN / RESCAN";
+    if (uncertain) state.diag.message = "UNKNOWN / SCAN CODES";
     publish(reason);
     Serial.printf("%s - retrying\n", reason);
     while (client->isConnected()) {
@@ -246,12 +275,17 @@ void worker(void *) {
 bool start(Mode requested, bool boost) {
   mode = requested;
   boostEnabled = boost;
-  choices = xQueueCreate(1, sizeof(Devices));
-  actions = xQueueCreate(1, sizeof(Ticket));
-  screen = xQueueCreate(1, sizeof(Screen));
-  bytes = xQueueCreate(1024, 1);
-  return choices && actions && screen && bytes &&
-         xTaskCreatePinnedToCore(worker, "obd", 14336, nullptr, 1, nullptr, 0) == pdPASS;
+  if (mode==Picker) {
+    choices = xQueueCreate(1, sizeof(Devices));
+    searches = xQueueCreate(1, sizeof(uint8_t));
+    if (!choices || !searches) return false;
+  } else {
+    actions = xQueueCreate(1, sizeof(Ticket));
+    screen = xQueueCreate(1, sizeof(Screen));
+    bytes = xQueueCreate(1024, 1);
+    if (!actions || !screen || !bytes) return false;
+  }
+  return xTaskCreatePinnedToCore(worker, "obd", 14336, nullptr, 1, nullptr, 0) == pdPASS;
 }
 } // namespace live
 } // namespace gauge

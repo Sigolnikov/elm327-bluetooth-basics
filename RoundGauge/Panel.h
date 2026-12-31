@@ -2,7 +2,7 @@
 #include <Arduino.h>
 #include <Wire.h>
 #include <driver/spi_master.h>
-#include "Gauge.h"
+#include "Touch.h"
 
 // CO5300 / CST9217, 466 square, USB connector facing down.
 namespace panel {
@@ -124,28 +124,26 @@ bool show() {
   return lit;
 }
 
-enum Contact { Idle, Down, Up, Lost };
+using gauge::Contact;
 Contact touch(int &x, int &y, bool active) {
   static uint32_t seen = 0;
   uint32_t count = edges;
-  if (count == seen && digitalRead(irq) && !active) return Idle;
+  static uint32_t lastRead = 0;
+  uint32_t now = millis();
+  if (count == seen && digitalRead(irq) && (!active || now-lastRead<16)) return Contact::Idle;
+  lastRead = now;
   seen = count;
   constexpr uint8_t addr = 0x5a;
   const uint8_t ack[] = {0xd0, 0, 0xab};
   Wire.beginTransmission(addr);
   Wire.write(ack, 2);
   uint8_t r[7];
-  if (Wire.endTransmission(false) || Wire.requestFrom(addr, sizeof r) != sizeof r) return Lost;
-  for (auto &b : r) b = Wire.read();
+  bool complete = !Wire.endTransmission(false) && Wire.requestFrom(addr, sizeof r)==sizeof r;
+  if (complete) for (auto &b : r) b = Wire.read();
+  // Finish the controller transaction even when the report was short.
   Wire.beginTransmission(addr);
   Wire.write(ack, 3);
-  if (Wire.endTransmission() || r[0]==0xff) return Lost;
-  if (r[0]==0xab) return Idle;
-  if (r[6]!=0xab) return Lost;
-  if ((r[0]&15)==0) return Up;
-  if ((r[0]&15)!=6 || (r[5]&127)!=1) return Lost;
-  x = 465 - (16*r[2] + (r[3]&15));
-  y = 16*r[1] + (r[3]>>4);
-  return x<0 || x>=side || y>=side ? Lost : Down;
+  if (Wire.endTransmission() || !complete) return Contact::Gap;
+  return gauge::decodeReport(r,x,y);
 }
 } // namespace panel

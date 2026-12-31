@@ -137,8 +137,11 @@ struct Ticket {
 struct Diagnostics {
   Codes codes;
   uint32_t session = 0, revision = 0, scanned = 0;
-  const char *message = "TAP SCAN";
+  const char *message = "TAP SCAN CODES";
   bool busy = false;
+  constexpr bool emptyResult() const {
+    return !busy && codes.valid && codes.count==0;
+  }
   constexpr bool eligible(uint32_t now) const {
     return session && !busy && codes.valid && codes.count && now-scanned < 60000;
   }
@@ -155,9 +158,57 @@ constexpr bool authorize(Mode mode, bool connected, Ticket t, uint32_t session,
          allLines(speed,"410D00") && allLines(rpm,"410C0000");
 }
 
+// The demo timer never submits anything to the BLE worker.
+constexpr uint32_t demoScanMs = 960;
+struct DemoCodes {
+  bool cleared = false;
+  uint32_t start = 0;
+  constexpr void begin(Diagnostics &d, uint32_t now) {
+    d.codes = {};
+    d.busy = true;
+    d.message = "SCANNING CODES";
+    start = now;
+  }
+  constexpr bool finish(Diagnostics &d, uint32_t now) {
+    if (!d.busy || now-start < demoScanMs) return false;
+    d.busy = false;
+    d.codes = {};
+    d.codes.valid = true;
+    if (!cleared) {
+      d.codes.items[0]=0x0302;
+      d.codes.items[1]=0x0171;
+      d.codes.count=2;
+    }
+    d.message = cleared ? "NO CODES FOUND" : "STORED";
+    ++d.revision;
+    d.scanned = now;
+    return true;
+  }
+};
+
+constexpr int holdLeft=67, holdRight=399, holdTop=209, holdBottom=305;
+constexpr bool holdTarget(int x,int y) {
+  return x>=holdLeft && x<=holdRight && y>=holdTop && y<=holdBottom;
+}
+
+// Keep the visible corners inside the round panel. The extra touch margin
+// extends toward the bezel, below the retry message.
+constexpr int cancelLeft=102, cancelTop=338, cancelWidth=262, cancelHeight=74;
+constexpr int cancelHitTop=330;
+static_assert(cancelHitTop>holdBottom, "Cancel and hold must be separate");
+constexpr bool cancelTarget(int x,int y) {
+  return x>=73 && x<=393 && y>=cancelHitTop && y<=431;
+}
+
 // A clear tap only opens the warning. A separate uninterrupted contact is required.
 struct Confirmation {
-  bool open = false, holding = false;
+  bool open = false, holding = false, retry = false, waitLift = false;
+  constexpr void stopAttempt(bool released) {
+    holding=false;
+    retry=true;
+    waitLift=!released;
+    started=0;
+  }
   uint32_t opened = 0, started = 0, session = 0, revision = 0;
   constexpr void arm(const Diagnostics &d, uint32_t now) {
     *this = Confirmation{};
@@ -174,7 +225,8 @@ struct Confirmation {
       open = holding = false;
       return false;
     }
-    if (first) { started = now; holding = true; }
+    if (waitLift) return false;
+    if (first) { started = now; holding = true; retry = false; }
     if (!holding || now-started < 3000) return false;
     open = holding = false;
     return true;

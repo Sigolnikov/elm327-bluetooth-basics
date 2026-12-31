@@ -112,79 +112,131 @@ void scale(int value, int page) {
 }
 
 
-void button(const char *text, int x, int y, int width, bool enabled=true) {
+int pressX=-1, pressY=-1;
+
+void button(const char *text, int x, int y, int width, bool enabled=true, int height=52) {
+  if (enabled && pressX>=x-width/2 && pressX<=x+width/2 &&
+      pressY>=y-height/2 && pressY<=y+height/2) {
+    box(x-width/2,y-height/2,width,height,mint);
+    label(text,x,y,strlen(text)>width/21 ? 2 : 3,0);
+    return;
+  }
   uint16_t color=enabled ? mint : white;
   if (enabled) {
-    box(x-width/2,y-26,width,2,color);
-    box(x-width/2,y+24,width,2,color);
-    box(x-width/2,y-26,2,52,color);
-    box(x+width/2-2,y-26,2,52,color);
+    box(x-width/2,y-height/2,width,2,color);
+    box(x-width/2,y+height/2-2,width,2,color);
+    box(x-width/2,y-height/2,2,height,color);
+    box(x+width/2-2,y-height/2,2,height,color);
   }
   label(text,x,y,strlen(text)>width/21 ? 2 : 3,color);
 }
 
-void warning(uint32_t progress, bool demo) {
-  label(demo ? "DEMO ONLY" : "CLEAR ALL",233,65,3,mint);
-  label("ALL EMISSIONS DTCS",233,111,2,white);
-  label("LOSE FREEZE FRAMES",233,143,2,white);
-  label("RESET READINESS",233,175,2,white);
-  label("PARKED / IGNITION ON",233,215,2,mint);
-  label("ENGINE OFF",233,245,3,mint);
-  button("CANCEL",233,299,262);
-  button("HOLD 3 SEC",233,367,248);
-  if (progress>3000) progress=3000;
-  if (progress) box(113,384,progress*240/3000,6,mint);
+void transition(uint16_t *buffer, bool demo) {
+  frame=buffer;
+  memset(frame,0,466*466*2);
+  label(demo ? "DEMO ON" : "DEMO OFF",233,193,5,mint);
+  label("RESTARTING",233,269,3,white);
 }
 
-void diagnostics(const gauge::Diagnostics &d, unsigned index, bool allow, const char *notice) {
-  label("STORED DTCS",233,106,2,white);
-  if (d.codes.valid && d.codes.count) {
+void warning(const gauge::Confirmation &w, uint32_t lastPoint, bool demo) {
+  using namespace gauge;
+  label(demo ? "DEMO ONLY" : "CLEAR ALL",233,47,3,mint);
+  label("ALL EMISSIONS DTCS",233,83,2,white);
+  label("LOSE FREEZE FRAMES",233,107,2,white);
+  label("RESET READINESS",233,131,2,white);
+  label("PARKED / IGNITION ON",233,157,2,white);
+  label("ENGINE OFF",233,181,2,mint);
+
+  // The progress bar is above the finger and follows verified contact time.
+  uint32_t elapsed=w.holding ? lastPoint-w.started : 0;
+  if (elapsed>3000) elapsed=3000;
+  box(68,195,330,2,white);
+  if (elapsed) box(68,191,330*elapsed/3000,10,mint);
+  constexpr int width=holdRight-holdLeft+1, height=holdBottom-holdTop+1;
+  box(holdLeft,holdTop,width,height,mint);
+  if (!w.holding) box(holdLeft+3,holdTop+3,width-6,height-6,0);
+  label(w.holding ? "KEEP HOLDING" : "HOLD 3 SEC",233,257,3,w.holding ? 0 : mint);
+  if (w.retry) label(w.waitLift ? "LIFT TO RETRY" : "TRY AGAIN",233,321,2,white);
+  box(cancelLeft,cancelTop,cancelWidth,cancelHeight,mint);
+  box(cancelLeft+3,cancelTop+3,cancelWidth-6,cancelHeight-6,0);
+  label("CANCEL",233,cancelTop+cancelHeight/2,4,mint);
+}
+
+void diagnostics(const gauge::Diagnostics &d, unsigned index, bool allow, const char *notice,
+                 bool demo, uint32_t elapsed) {
+  label("STORED DTCS",233,92,2,white);
+  if (demo && d.busy) {
+    label("SCANNING CODES",233,176,3,white);
+    for (unsigned i=0;i<8;i++)
+      box(117+30*i,222,22,10,i<=elapsed/120 ? mint : white);
+    return;
+  }
+  if (d.emptyResult()) {
+    label("NO CODES FOUND",233,158,3,white);
+  } else if (d.codes.valid && d.codes.count) {
     char text[6];
     gauge::formatCode(d.codes.items[index%d.codes.count],text);
-    label(text,233,172,8,white);
+    label(text,233,143,7,white);
     if (d.codes.count>1) {
       char next[20];
       snprintf(next,sizeof next,"NEXT  %u/%u",1+index%d.codes.count,d.codes.count);
-      button(next,233,238,244);
+      button(next,233,207,244);
     }
+  } else {
+    label(notice ? notice : d.message,233,159,2,white);
   }
-  label(notice ? notice : d.message,233,286,2,white);
-  button("SCAN",150,337,140,d.session && !d.busy);
-  if (allow) button("CLEAR",316,337,140);
+  if (demo) button("DEMO RESET",233,271,274);
+  else if (d.codes.valid && d.codes.count) label(notice ? notice : d.message,233,271,2,white);
+  if (allow) {
+    button("SCAN CODES",150,337,158);
+    button("CLEAR",316,337,140);
+  } else button("SCAN CODES",233,337,276,d.session && !d.busy);
 }
 
-void selection(const gauge::Devices &list,unsigned index) {
-  label("DEMO OFF",233,60,3,mint);
-  label(!list.complete ? "SCANNING" : list.count ? "SELECT BLE NAME" : "NONE FOUND",233,106,2,white);
-  if (list.count) {
-    label(list.names[index],233,162,2,white);
-    button("NEXT",150,223,148);
-    if (list.duplicate[index]) label("DUPLICATE",316,223,2,white);
-    else button("USE",316,223,148);
+void selection(const gauge::Devices &list,unsigned index,bool confirm) {
+  using namespace gauge;
+  bool shown=list.complete && !list.failed && index<list.count && index<16;
+  confirm=confirm && shown && !list.duplicate[index];
+  label("DEMO OFF",233,59,4,mint);
+  label(list.failed ? "BLE FAIL" : confirm ? "CHECK NAME" : !list.complete ? "SEARCHING FOR ADAPTER" :
+        list.count ? "SELECT ADAPTER" : "NO ADAPTER FOUND",233,105,2,white);
+  if (shown) {
+    label(list.names[index],233,150,2,white);
+    if (confirm) label("CONNECT TO THIS DEVICE",233,203,2,white);
+    else {
+      button("NEXT",150,210,148);
+      if (list.duplicate[index]) label("DUPLICATE",316,210,2,white);
+      else button("USE",316,210,148);
+    }
   }
-  button("RESCAN",233,290,286);
-  button("DEMO ON",233,355,248);
+  if (confirm) {
+    button("BACK",backX,choiceY,choiceWidth,true,choiceHeight);
+    button("CONNECT",connectX,choiceY,choiceWidth,true,choiceHeight);
+  } else if (list.complete && !list.failed) button("FIND ADAPTER",233,273,286);
+  bool down=pressX>=88 && pressX<=378 && pressY>=311 && pressY<=389;
+  box(88,311,291,79,mint);
+  if (down) box(92,315,283,71,0);
+  label("TURN DEMO ON",233,350,3,down ? mint : 0);
 }
 
 void draw(uint16_t *buffer, int page, const int values[], const char *status,
           const gauge::Units &u, bool boost, bool demo, const char *pressureStatus,
-          const gauge::Diagnostics &d, unsigned index, bool allow, const char *notice) {
+          const gauge::Diagnostics &d, unsigned index, bool allow, const char *notice, uint32_t elapsed) {
   using namespace gauge;
   frame = buffer;
   memset(frame,0,466*466*2);
   if (page == SETTINGS) {
-    label("SETTINGS",233,100,2,white);
-    button(demo ? "DEMO ON" : "DEMO OFF",233,145,280);
-    button(boost ? "BOOST ON" : "BOOST OFF",233,210,280);
-    label(pressureStatus,233,259,2,white);
-    button("ADAPTER",233,303,280);
+    label(demo ? "SETTINGS" : "SETTINGS / DEMO OFF",233,100,2,white);
+    button(demo ? "TURN DEMO OFF" : "TURN DEMO ON",233,145,316);
+    button(boost ? "TURN BOOST OFF" : "TURN BOOST ON",233,224,316);
+    button("FIND ADAPTER",233,303,316);
     label("SWIPE LEFT FOR UNITS",233,357,2,white);
   } else if (page == UNITS) {
     label("UNITS",233,112,3,white);
     button(u.mph ? "SPEED MPH" : "SPEED KM/H",233,172,316);
     button(u.fahrenheit ? "TEMP *F" : "TEMP *C",233,248,316);
     button(u.bar ? "BOOST BAR" : "BOOST PSI",233,324,316);
-  } else if (page == CODES) diagnostics(d,index,allow,notice);
+  } else if (page == CODES) diagnostics(d,index,allow,notice,demo,elapsed);
   else if (page == BOOST) {
     int v=values[BOOST];
     label(v==missing ? "BOOST" : v<0 ? "VACUUM" : "BOOST",233,117,3,white);
@@ -209,7 +261,7 @@ void draw(uint16_t *buffer, int page, const int values[], const char *status,
     number(u.convert(page,values[page]),233,232,false);
     label(units[page],233,350,4,white);
   }
-  label(status,233,59,3,mint);
+  label(page==SETTINGS && demo ? "DEMO ON" : status,233,strlen(status)>18 ? 69 : 59,strlen(status)>12 ? 2 : 3,mint);
   int total=PAGES-(boost?0:1);
   int selected=page-(!boost && page>BOOST ? 1:0);
   for (int i=0;i<total;++i)

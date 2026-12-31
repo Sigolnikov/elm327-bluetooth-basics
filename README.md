@@ -1,8 +1,26 @@
 # ELM327 Bluetooth Basics
 
-**[Try the gauge and follow the build guide →](https://buildagauge.pages.dev/)**
+Build a swipeable round gauge for RPM, speed, coolant and intake air temperature. Try it with simulated data before connecting a car.
 
-The companion site features a newer gauge build. This repository contains the RoundGauge **prototype 02** source snapshot and a separate Arduino serial starter. Use the instructions for the version you’re building.
+**[Try the gauge](https://buildagauge.pages.dev/)** · **[Install 02.4 D2](https://buildagauge.pages.dev/#install)** · [Build from source](PROTOTYPE.md#build-from-source) · [Tests and release hashes](PROTOTYPE-TESTS.md)
+
+> **Check the board before installing.** Use only the standard [Waveshare ESP32-S3-Touch-AMOLED-1.75](https://docs.waveshare.com/ESP32-S3-Touch-AMOLED-1.75) with 16 MB flash and 8 MB OPI PSRAM. The browser installer erases **all 16 MB**, including saved data and settings. Back up first. Stop if the model or memory differs or you are unsure.
+
+## Start with the display
+
+1. Open the [installation guide](https://buildagauge.pages.dev/#install) in desktop Chrome or Edge. Connect only the display with a USB data cable, close serial monitors and follow the board and erase checks. Leave USB connected through verification.
+2. Hold the USB connector at the bottom. Look for **DEMO**. Swipe left for the next page or right to go back. **Quad** shows four readings together. No adapter is needed for Demo.
+3. For live readings, [connect a BLE adapter while parked](PROTOTYPE.md#connect-while-parked). Units, optional [boost and vacuum](#boost-and-vacuum) and [stored emissions codes](#stored-emissions-codes) are covered below. Available data depends on the vehicle.
+
+> **Before you buy, check for BLE.** [The ESP32-S3 cannot use Bluetooth Classic](https://docs.espressif.com/projects/esp-idf/en/latest/esp32s3/api-guides/ble/overview.html). Classic-only adapters are incompatible. iPhone support is a clue, but confirm the exact model accepts ASCII ELM327 commands over BLE with write and notify support.
+>
+> **Veepeak BLE ELM327** is one example. Its exact model, advertised name and BLE settings are unverified. Buy from any supplier that can confirm the requirements above.
+
+**What’s verified?** A browser installation in Edge and USB startup in Demo passed on one D2 board. D2 display, touch and live vehicle behavior still need checks. The earlier **02.4 D1** road test showed live gauges and boost, with no codes reported. No known fault or actual clearing was tested. [See the evidence and limits](PROTOTYPE-TESTS.md).
+
+## Earlier Arduino lesson · Serial Monitor
+
+The three levels below teach the [serial starter](Elm327Ble/Elm327Ble.ino). It requests RPM and coolant only and prints to the computer. It does not drive the display. Uploading it replaces the gauge sketch. For the original display example, see the [archived prototype 02 snapshot](https://github.com/Sigolnikov/elm327-bluetooth-basics/tree/6e9154bc021be6570dff13c83cb40995429e4752).
 
 How do four bytes turn into an engine speed? Follow one sample reply through the Arduino starter.
 
@@ -15,16 +33,6 @@ How do four bytes turn into an engine speed? Follow one sample reply through the
 3. **[I know more than you](#protocol-and-tests)** — Trace the bytes, test the decoder and see what makes polling stop.
 
 All three paths use the same [Arduino sketch](Elm327Ble/Elm327Ble.ino). Switch levels any time without starting over.
-
-**Available now** — The Arduino starter requests engine speed (RPM) and coolant temperature over Bluetooth Low Energy (BLE) and prints the results in Serial Monitor. Hardware validation is pending.
-
-**Want the swipeable OLED gauge?** Follow the [RoundGauge 02 build guide](PROTOTYPE.md#build-from-source-instead) and [bench checks](PROTOTYPE-TESTS.md) for the [Waveshare ESP32-S3-Touch-AMOLED-1.75](https://www.waveshare.com/esp32-s3-touch-amoled-1.75.htm). This separate sketch displays RPM, speed, coolant and intake air temperature where supported. The serial starter has no display or touch code.
-
-**Hardware status** — Prototype 02 was flashed and responded at boot. The owner reported a responsive touchscreen demo with simulated readings on **01**. Display and touch checks for 02 and live vehicle testing remain pending.
-
-> **Before you buy, check for BLE.** [The ESP32-S3 cannot use Bluetooth Classic](https://docs.espressif.com/projects/esp-idf/en/latest/esp32s3/api-guides/ble/overview.html). Classic-only adapters are incompatible. iPhone support is a clue, but confirm the exact model accepts ASCII ELM327 commands over BLE with write and notify support.
->
-> **Veepeak BLE ELM327** is one example. Its exact model, advertised name and BLE settings are unverified. Buy from any supplier that can confirm the requirements above.
 
 ## Step by step
 
@@ -50,7 +58,7 @@ Curious about boost? [See why the gauge needs two pressure readings](#boost-and-
 - [ ] [Compile locally](#local-checks) or click **Verify** in Arduino IDE. Select the port and upload `Elm327Ble`.
 - [ ] Open Serial Monitor at **115200 baud**, reset and [check the three milestones](#what-to-look-for-in-serial-monitor). If polling stalls, [match the symptom](#troubleshooting).
 
-For RoundGauge 02, [check vehicle support for Boost/Vacuum](#boost-and-vacuum).
+For RoundGauge D2, [check vehicle support for Boost/Vacuum](#boost-and-vacuum).
 
 ## Protocol and tests
 
@@ -65,7 +73,7 @@ For the pressure page, [check the PID requirements and measurement ceiling](#boo
 
 ### Boost and vacuum
 
-**RoundGauge 02 only.** The optional Boost/Vacuum page is absent from prototype 01 and the serial starter. Live operation remains unverified.
+**RoundGauge D2 feature.** The optional Boost/Vacuum page is absent from prototype 01 and the serial starter. Live operation remains unverified.
 
 The gauge needs two valid standard Mode 01 readings from your vehicle. Make alone cannot guarantee support.
 
@@ -80,7 +88,7 @@ Basic MAP tops out at **255 kPa absolute**, equivalent to about **22 psi of boos
 
 ### Stored emissions codes
 
-**RoundGauge 02 only.** The sketch supports reading and clearing stored generic OBD-II emissions codes. It displays codes without explanations. This feature is absent from the serial starter and prototype 01. Vehicle testing is pending.
+**RoundGauge D2 feature.** The sketch supports reading and clearing stored generic OBD-II emissions codes. It displays codes without explanations. This feature is absent from the serial starter and prototype 01. Vehicle testing is pending.
 
 > **Warning — save the codes and freeze-frame data and address the cause before clearing.** Clearing erases **all clearable emissions codes** together, deletes freeze-frame data and resets emissions readiness monitors. [Permanent codes may remain](https://www.bar.ca.gov/arsc/newsletters/newsletter/fall-2019/permanent-diagnostic-trouble-codes) until the vehicle verifies the repair.
 >
@@ -122,7 +130,7 @@ These are candidate layouts. Record the service UUID, the characteristic UUID wi
 
 ## First run
 
-1. In Arduino IDE, install **esp32 by Espressif Systems** in Boards Manager and **NimBLE-Arduino** in Library Manager. The local compile used esp32 **3.3.11** and NimBLE-Arduino **2.3.9**.
+1. [Set up the ESP32 board package](https://docs.espressif.com/projects/arduino-esp32/en/latest/installing.html) in Arduino IDE. Install **esp32 by Espressif Systems** in Boards Manager and **NimBLE-Arduino** in Library Manager. The local compile used esp32 **3.3.11** and NimBLE-Arduino **2.3.9**.
 2. Open [Elm327Ble.ino](Elm327Ble/Elm327Ble.ino). Select **ESP32S3 Dev Module** for a generic board. The compile check used the board defaults. Match flash size and PSRAM to your module. For a native USB serial connection enable **USB CDC On Boot**. For a USB-to-UART bridge use UART serial with CDC disabled.
 3. In the sketch folder, copy [AdapterDefaults.h](Elm327Ble/AdapterDefaults.h) to **Adapter.local.h**. Edit only the copy. Set `ADAPTER_NAME` to the exact, case-sensitive advertised name. Enter the IDs you recorded in `SERVICE_UUID`, `WRITE_UUID` and `NOTIFY_UUID`. If one characteristic handles both directions, enter its ID twice. Keep the quotes. Git ignores this local file. Without a name the sketch stops before scanning.
 4. Power the adapter on a simulator or in a parked vehicle with the ECU awake. Select the board port, upload the sketch, open Serial Monitor at **115200 baud** and reset the board.
@@ -162,6 +170,8 @@ Setup sends ATD (restore adapter defaults), ATE0 (echo off), ATL0 (linefeeds off
 
 ## Troubleshooting
 
+These messages apply to the serial starter. For the display see [gauge troubleshooting](PROTOTYPE.md#connection-status).
+
 | Symptom | What to check |
 | --- | --- |
 | Serial Monitor is blank | Check the USB data cable, selected port, USB CDC setting and 115200 baud rate. Reset the board with the monitor open. |
@@ -187,7 +197,7 @@ With Arduino CLI and the dependencies installed, compile without uploading.
 arduino-cli compile --fqbn esp32:esp32:esp32s3 Elm327Ble
 ~~~
 
-Hardware validation is pending. On a simulator, first confirm a blank name stops before scanning. Then configure one adapter, check both startup messages and compare the readings with known simulator values. Try NO DATA, a missing prompt and a disconnect separately. Reset after each stop.
+Serial starter hardware validation is pending. On a simulator, first confirm a blank name stops before scanning. Then configure one adapter, check both startup messages and compare the readings with known simulator values. Try NO DATA, a missing prompt and a disconnect separately. Reset after each stop.
 
 ## From the workbench
 
@@ -202,10 +212,10 @@ Open the [split-reply test](tests/decoder.cpp) and look for `first` and `complet
 
 ## How I built this
 
-I built the gauge and road-tested a later prototype, 02.4 D1. This repository contains prototype 02. I used OpenAI Codex to help write and debug the software, run tests and prepare the documentation.
+I built the gauge and road-tested the earlier 02.4 D1 prototype. This repository now contains 02.4 D2. I used OpenAI Codex to help write and debug the software, run tests and prepare the documentation.
 
 [Choose your level](#choose-your-level) · [Run tests](#local-checks)
 
 ## License
 
-The [MIT License](LICENSE) applies only to the original ELM327 code and documentation in this repository. Third-party materials and dependencies retain their own licenses. The MIT grant excludes GC-3.5, brand assets, models and website assets.
+The [MIT License](LICENSE) applies only to the original ELM327 code and documentation in this repository. [Third-party materials and dependencies](THIRD-PARTY.md) retain their own licenses. The MIT grant excludes GC-3.5, brand assets, models and website assets.

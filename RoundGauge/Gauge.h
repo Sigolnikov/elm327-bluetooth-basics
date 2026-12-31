@@ -125,7 +125,7 @@ struct Swipe {
   constexpr int move(int px, int py) {
     if (!active) { active = true; fired = false; x = px; y = py; }
     int dx = px-x, dy = py-y;
-    if (fired || dx*dx < 60*60 || dx*dx < 2*dy*dy) return 0;
+    if (fired || dx*dx < 40*40 || dx*dx < 2*dy*dy) return 0;
     fired = true;
     return dx < 0 ? 1 : -1;
   }

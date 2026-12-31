@@ -67,13 +67,21 @@ struct Screen {
   Sample samples[4];
   BoostData boost;
   Diagnostics diag;
-  const char *status = "SCAN";
+  const char *status = "SEARCHING FOR ADAPTER";
 };
+
+// Shared geometry for the confirmation view and its touch targets.
+constexpr int backX=136, connectX=330, choiceY=271, choiceWidth=164, choiceHeight=60;
+constexpr bool insideChoice(int x,int y,int center){
+  return x>=center-choiceWidth/2 && x<center+choiceWidth/2 &&
+         y>=choiceY-choiceHeight/2 && y<choiceY+choiceHeight/2;
+}
 
 struct Devices {
   char names[16][25] = {};
   bool duplicate[16] = {};
   unsigned count = 0;
   bool complete = false;
+  bool failed = false;
 };
 } // namespace gauge
