@@ -205,3 +205,7 @@ Open the [split-reply test](tests/decoder.cpp) and look for `first` and `complet
 I built the gauge and road-tested a later prototype, 02.4 D1. This repository contains prototype 02. I used OpenAI Codex to help write and debug the software, run tests and prepare the documentation.
 
 [Choose your level](#choose-your-level) · [Run tests](#local-checks)
+
+## License
+
+The [MIT License](LICENSE) applies only to the original ELM327 code and documentation in this repository. Third-party materials and dependencies retain their own licenses. The MIT grant excludes GC-3.5, brand assets, models and website assets.
