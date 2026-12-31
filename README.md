@@ -2,7 +2,7 @@
 
 Build a swipeable ESP32-S3 gauge for RPM, speed, coolant and intake air temperature. Try it in your browser before buying parts.
 
-[![Live Demo](docs/demo.svg)](https://buildagauge.pages.dev/) [![Browser Installer](docs/install.svg)](https://buildagauge.pages.dev/#install) [![MIT License](docs/mit.svg)](LICENSE) [![ESP32-S3](docs/board.svg)](#start-with-the-display) [![Offline Checks](docs/checks.svg)](.github/workflows/checks.yml)
+[![Live Demo](docs/demo.svg)](https://buildagauge.pages.dev/) [![Browser Installer](docs/install.svg)](https://buildagauge.pages.dev/#install) [![MIT License](docs/mit.svg)](LICENSE) [![ESP32-S3](docs/board.svg)](#start-with-the-display) [![Offline Checks](https://github.com/Sigolnikov/elm327-bluetooth-basics/actions/workflows/checks.yml/badge.svg)](https://github.com/Sigolnikov/elm327-bluetooth-basics/actions/workflows/checks.yml)
 
 ![RoundGauge software preview with simulated readings. Engine at 2900 RPM, four readings in Quad view and 4.4 psi of boost.](docs/round-gauge.png)
 
