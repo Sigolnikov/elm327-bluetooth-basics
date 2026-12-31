@@ -196,4 +196,8 @@ One detail worth a closer look is how the starter handles a reply split across t
 
 Open the [split-reply test](tests/decoder.cpp) and look for `first` and `complete`. Those two lines recreate the split, so you can follow the same example from the diagram into the code.
 
+## How I built this
+
+I built the gauge and road-tested a later prototype, 02.4 D1. This repository contains prototype 02. I used OpenAI Codex to help write and debug the software, run tests and prepare the documentation.
+
 [Choose your level](#choose-your-level) · [Run tests](#local-checks)
