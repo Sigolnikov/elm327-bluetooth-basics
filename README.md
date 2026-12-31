@@ -1,22 +1,73 @@
 # ELM327 Bluetooth Basics
 
-Build a swipeable round gauge for RPM, speed, coolant and intake air temperature. Try it with simulated data before connecting a car.
+Build a swipeable ESP32-S3 gauge for RPM, speed, coolant and intake air temperature. Try it in your browser before buying parts.
 
-**[Try the gauge](https://buildagauge.pages.dev/)** · **[Install 02.4 D2](https://buildagauge.pages.dev/#install)** · [Build from source](PROTOTYPE.md#build-from-source) · [Tests and release hashes](PROTOTYPE-TESTS.md)
+[![Live Demo](docs/demo.svg)](https://buildagauge.pages.dev/) [![Browser Installer](docs/install.svg)](https://buildagauge.pages.dev/#install) [![MIT License](docs/mit.svg)](LICENSE) [![ESP32-S3](docs/board.svg)](#start-with-the-display) [![Offline Checks](docs/checks.svg)](.github/workflows/checks.yml)
 
-> **Check the board before installing.** Use only the standard [Waveshare ESP32-S3-Touch-AMOLED-1.75](https://docs.waveshare.com/ESP32-S3-Touch-AMOLED-1.75) with 16 MB flash and 8 MB OPI PSRAM. The browser installer erases **all 16 MB**, including saved data and settings. Back up first. Stop if the model or memory differs or you are unsure.
+![RoundGauge software preview with simulated readings. Engine at 2900 RPM, four readings in Quad view and 4.4 psi of boost.](docs/round-gauge.png)
+
+*RoundGauge 02.4 D2 · Software preview with simulated readings*
+
+## Two sketches in this repo
+
+| Choose | What you’ll see | Start here |
+| --- | --- | --- |
+| [RoundGauge/](RoundGauge/) | Swipeable AMOLED gauges, Quad view, optional boost and stored emissions codes | [Install D2](#start-with-the-display) or [build from source](PROTOTYPE.md#build-from-source) |
+| [Elm327Ble/](Elm327Ble/) | RPM and coolant in Arduino Serial Monitor over USB | [Choose your tutorial level](#choose-your-level) |
+
+Each sketch runs on its own. Uploading one replaces the other.
+
+### Repository map
+
+- [RoundGauge/](RoundGauge/) and [Elm327Ble/](Elm327Ble/) contain the two Arduino sketches.
+- [PROTOTYPE.md](PROTOTYPE.md) covers the display, adapter setup and troubleshooting.
+- [tests/](tests/) contains the [offline checks](PROTOTYPE-TESTS.md#run-offline-checks). See [verification results](PROTOTYPE-TESTS.md) and [D2 source checksums](D2-SOURCE.sha256).
+- [docs/](docs/) contains the software preview, badges and [RPM example](docs/rpm.svg).
 
 ## Start with the display
+
+> [!IMPORTANT]
+> **Check the board first.** Use only the standard [Waveshare ESP32-S3-Touch-AMOLED-1.75](https://docs.waveshare.com/ESP32-S3-Touch-AMOLED-1.75) with 16 MB flash and 8 MB OPI PSRAM. Stop if the model or memory differs or you’re unsure.
+
+> [!WARNING]
+> **The browser installer erases all 16 MB of flash**, including firmware, settings and saved data. Back up the board before installing.
 
 1. Open the [installation guide](https://buildagauge.pages.dev/#install) in desktop Chrome or Edge. Connect only the display with a USB data cable, close serial monitors and follow the board and erase checks. Leave USB connected through verification.
 2. Hold the USB connector at the bottom. Look for **DEMO**. Swipe left for the next page or right to go back. **Quad** shows four readings together. No adapter is needed for Demo.
 3. For live readings, [connect a BLE adapter while parked](PROTOTYPE.md#connect-while-parked). Units, optional [boost and vacuum](#boost-and-vacuum) and [stored emissions codes](#stored-emissions-codes) are covered below. Available data depends on the vehicle.
 
+> [!IMPORTANT]
 > **Before you buy, check for BLE.** [The ESP32-S3 cannot use Bluetooth Classic](https://docs.espressif.com/projects/esp-idf/en/latest/esp32s3/api-guides/ble/overview.html). Classic-only adapters are incompatible. iPhone support is a clue, but confirm the exact model accepts ASCII ELM327 commands over BLE with write and notify support.
 >
 > **Veepeak BLE ELM327** is one example. Its exact model, advertised name and BLE settings are unverified. Buy from any supplier that can confirm the requirements above.
 
 **What’s verified?** A browser installation in Edge and USB startup in Demo passed on one D2 board. D2 display, touch and live vehicle behavior still need checks. The earlier **02.4 D1** road test showed live gauges and boost, with no codes reported. No known fault or actual clearing was tested. [See the evidence and limits](PROTOTYPE-TESTS.md).
+
+### Boost and vacuum
+
+**RoundGauge D2 feature.** The optional Boost/Vacuum page is absent from prototype 01 and the serial starter. The earlier 02.4 D1 road test showed live boost. D2 still needs a live vehicle check.
+
+The gauge needs two valid standard Mode 01 readings from your vehicle. Make alone cannot guarantee support.
+
+| Request | Pressure reading |
+| --- | --- |
+| `010B` | Intake manifold absolute pressure (MAP), PID `0B` |
+| `0133` | Outside air pressure (barometric), PID `33` |
+
+Subtract outside air pressure from MAP. A positive result means boost, a negative result means vacuum, and zero means the pressures match. If either reading is missing, stale or invalid, the gauge shows dashes without guessing a pressure.
+
+Basic MAP tops out at **255 kPa absolute**, equivalent to about **22 psi of boost at sea level**. RoundGauge rejects readings at 0 and 255 kPa because the one-byte value may be clipped.
+
+### Stored emissions codes
+
+**RoundGauge D2 feature.** The sketch supports reading and clearing stored generic OBD-II emissions codes. It displays codes without explanations. This feature is absent from the serial starter and prototype 01. Vehicle testing is pending.
+
+> [!CAUTION]
+> **Save the codes and freeze-frame data and address the cause before clearing.** Clearing erases **all clearable emissions codes** together, deletes freeze-frame data and resets emissions readiness monitors. [Permanent codes may remain](https://www.bar.ca.gov/arsc/newsletters/newsletter/fall-2019/permanent-diagnostic-trouble-codes) until the vehicle verifies the repair.
+>
+> Park the vehicle, switch the engine off and leave the ignition on. Clearing requires [deliberate confirmation](PROTOTYPE.md#stored-emissions-codes). Use a scripted simulator for clear tests.
+
+---
 
 ## Earlier Arduino lesson · Serial Monitor
 
@@ -69,32 +120,7 @@ For RoundGauge D2, [check vehicle support for Boost/Vacuum](#boost-and-vacuum).
 3. **Check the transport.** Follow the [build checklist](#quick-build). In [Elm327Ble.ino](Elm327Ble/Elm327Ble.ino), `onBytes()` queues notification bytes and `ask()` consumes them. A dropped byte invalidates the exchange. The [reply buffer](Elm327Ble/ElmReply.h) has a separate size limit from the queue.
 4. **Exercise the failure paths on a simulator.** Return `NO DATA` with a prompt and watch for the next request. Then withhold the prompt on a separate run. Expect a [timeout and stop](#troubleshooting). Reset before testing a disconnect.
 
-For the pressure page, [check the PID requirements and measurement ceiling](#boost-and-vacuum).
-
-### Boost and vacuum
-
-**RoundGauge D2 feature.** The optional Boost/Vacuum page is absent from prototype 01 and the serial starter. Live operation remains unverified.
-
-The gauge needs two valid standard Mode 01 readings from your vehicle. Make alone cannot guarantee support.
-
-| Request | Pressure reading |
-| --- | --- |
-| `010B` | Intake manifold absolute pressure (MAP), PID `0B` |
-| `0133` | Outside air pressure (barometric), PID `33` |
-
-Subtract outside air pressure from MAP. A positive result means boost, a negative result means vacuum, and zero means the pressures match. If either reading is missing, stale or invalid, the gauge shows dashes without guessing a pressure.
-
-Basic MAP tops out at **255 kPa absolute**, equivalent to about **22 psi of boost at sea level**. RoundGauge rejects readings at 0 and 255 kPa because the one-byte value may be clipped.
-
-### Stored emissions codes
-
-**RoundGauge D2 feature.** The sketch supports reading and clearing stored generic OBD-II emissions codes. It displays codes without explanations. This feature is absent from the serial starter and prototype 01. Vehicle testing is pending.
-
-> **Warning — save the codes and freeze-frame data and address the cause before clearing.** Clearing erases **all clearable emissions codes** together, deletes freeze-frame data and resets emissions readiness monitors. [Permanent codes may remain](https://www.bar.ca.gov/arsc/newsletters/newsletter/fall-2019/permanent-diagnostic-trouble-codes) until the vehicle verifies the repair.
->
-> Park the vehicle, switch the engine off and leave the ignition on. Clearing requires [deliberate confirmation](PROTOTYPE.md#stored-emissions-codes). Use a scripted simulator for clear tests.
-
-[Choose your level](#choose-your-level)
+[Review the gauge’s pressure PIDs and limits](#boost-and-vacuum) · [Choose your level](#choose-your-level)
 
 ## Decode a reply
 

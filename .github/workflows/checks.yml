@@ -1,0 +1,33 @@
+name: Offline Checks
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Verify D2 source checksums
+        run: sha256sum -c D2-SOURCE.sha256
+
+      - name: Compile C++14 static assertions
+        run: >-
+          g++ -std=c++14 -Wall -Wextra -pedantic-errors -fsyntax-only
+          tests/decoder.cpp tests/startup.cpp tests/gauge.cpp
+          tests/prototype02.cpp tests/touch.cpp
+
+      - name: Run offline simulations
+        shell: bash
+        run: |
+          python3 tests/buttons.py
+          python3 tests/picker.py
+          python3 tests/worker.py
+          python3 tests/session.py
+          python3 tests/timing.py
