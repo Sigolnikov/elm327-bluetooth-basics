@@ -1,5 +1,9 @@
 # ELM327 Bluetooth Basics
 
+**[Try the gauge and follow the build guide →](https://buildagauge.pages.dev/)**
+
+The companion site features a newer gauge build. This repository contains the RoundGauge **prototype 02** source snapshot and a separate Arduino serial starter. Use the instructions for the version you’re building.
+
 How do four bytes turn into an engine speed? Follow one sample reply through the Arduino starter.
 
 ![Example exchange. Request 010C, receive 41 0C 0B B8 and decode 750 RPM.](docs/rpm.svg)
